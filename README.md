@@ -2,9 +2,9 @@
 
 <!-- BADGES:START -->
 [![npm](https://img.shields.io/npm/v/homebridge-unifi-protect-api/latest?label=latest)](https://www.npmjs.com/package/homebridge-unifi-protect-api)
-[![GitHub release](https://img.shields.io/github/v/release/tinkerologie/homebridge-unifi-protect-api.svg)](https://github.com/tinkerologie/homebridge-unifi-protect-api/releases)
+[![GitHub release](https://img.shields.io/github/v/release/ruaan-deysel/homebridge-unifi-protect-api.svg)](https://github.com/ruaan-deysel/homebridge-unifi-protect-api/releases)
 [![npm](https://img.shields.io/npm/dt/homebridge-unifi-protect-api)](https://www.npmjs.com/package/homebridge-unifi-protect-api)
-[![License](https://img.shields.io/github/license/tinkerologie/homebridge-unifi-protect-api)](./LICENSE)
+[![License](https://img.shields.io/github/license/ruaan-deysel/homebridge-unifi-protect-api)](./LICENSE)
 <!-- BADGES:END -->
 
 Use this plugin to show UniFi Protect cameras in Apple Home. The plugin uses the official Ubiquiti Integration API.
@@ -80,7 +80,7 @@ or event thumbnails.
 
 ## Support
 
-[Report a problem or request a feature](https://github.com/tinkerologie/homebridge-unifi-protect-api/issues).
+[Report a problem or request a feature](https://github.com/ruaan-deysel/homebridge-unifi-protect-api/issues).
 
 ## License
 
