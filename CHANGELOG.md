@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-30
+
 ### Fixed
 
 - Move required property declarations in `config.schema.json` from individual fields (`name`, `host`, `apiKey`) to the containing object's `"required": ["name", "host", "apiKey"]` array (#100).
