@@ -8,7 +8,7 @@ import type { ProbeVideoCodecFn } from './accessories/modern-camera.js'
 import type { ProtectPluginConfig } from './config.js'
 import type { ConsoleCert } from './protect/cert.js'
 import type { FfmpegCapabilities, SpawnFn } from './protect/ffmpeg.js'
-import type { CachedAccessory, DiscoveredDevice } from './reconciler.js'
+import type { CachedAccessory, DiscoveredDevice, SupportedModelKey } from './reconciler.js'
 import { readFileSync, realpathSync, watch } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { safeText } from './accessories/accessory-helpers.js'
@@ -26,12 +26,10 @@ import {
   cameraPartialWithReferenceSchema,
   chimePartialWithReferenceSchema,
   lightPartialWithReferenceSchema,
-  sensorPartialWithReferenceSchema,
-  viewerPartialWithReferenceSchema,
 } from './protect/schemas.js'
 import { StreamUrls } from './protect/stream.js'
 import { ConsoleTrust } from './protect/trust.js'
-import { deviceLabelFor, InventoryReconciler } from './reconciler.js'
+import { deviceLabelFor, InventoryReconciler, isSupportedModelKey } from './reconciler.js'
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.js'
 
 export { safeText } from './accessories/accessory-helpers.js'
@@ -85,12 +83,10 @@ function worstSourceState(consoleState: CameraSourceState, cameraState: CameraSo
  * `...PartialWithReferenceSchema` requires only `id` and `modelKey` and marks
  * every other field optional — matching real live deltas such as LED toggles.
  */
-const deviceSchemas = new Map<string, z.ZodType<{ id: string }>>([
+const deviceSchemas = new Map<SupportedModelKey, z.ZodType<{ id: string }>>([
   ['camera', cameraPartialWithReferenceSchema],
   ['light', lightPartialWithReferenceSchema],
-  ['sensor', sensorPartialWithReferenceSchema],
   ['chime', chimePartialWithReferenceSchema],
-  ['viewer', viewerPartialWithReferenceSchema],
 ])
 
 /** Floor and ceiling for the discovery retry backoff. */
@@ -480,20 +476,16 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
 
   private async fetchInventory(): Promise<DiscoveredDevice[]> {
     const client = this.client!
-    const [cameras, lights, sensors, chimes, viewers] = await Promise.all([
+    const [cameras, lights, chimes] = await Promise.all([
       client.getCameras(),
       client.getLights(),
-      client.getSensors(),
       client.getChimes(),
-      client.getViewers(),
     ])
-    this.log.info(`The console reports ${cameras.length} camera(s), ${lights.length} light(s), ${sensors.length} sensor(s), ${chimes.length} chime(s), ${viewers.length} viewer(s).`)
+    this.log.info(`The console reports ${cameras.length} camera(s), ${lights.length} light(s), ${chimes.length} chime(s).`)
     return [
       ...cameras,
       ...lights,
-      ...sensors,
       ...chimes,
-      ...viewers,
     ] as DiscoveredDevice[]
   }
 
@@ -529,12 +521,15 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
     this.reloadConfig({ resyncCameras: false })
     const existing = new Map<string, CachedAccessory>()
     for (const [uuid, accessory] of this.accessories) {
-      const deviceId = (accessory.context.device as { id?: unknown } | undefined)?.id
+      const device = accessory.context.device as { id?: unknown, modelKey?: unknown } | undefined
       existing.set(uuid, {
         uuid,
         displayName: accessory.displayName,
-        deviceId: typeof deviceId === 'string'
-          ? deviceId
+        deviceId: typeof device?.id === 'string'
+          ? device.id
+          : undefined,
+        modelKey: typeof device?.modelKey === 'string'
+          ? device.modelKey
           : undefined,
       })
     }
@@ -567,6 +562,8 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
     }
 
     if (plan.preservedAllDueToEmptyInventory) {
+      for (const item of plan.unregister)
+        this.unregisterBridgedAccessory(this.accessories.get(item.uuid)!, item.evictDeviceId)
       this.log.warn(`The console reported no usable devices while ${this.accessories.size} accessory/ies are cached. Keeping them — remove any genuinely stale accessory by hand.`)
       return
     }
@@ -583,8 +580,8 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
   }
 
   private syncBridgedAccessory(accessory: PlatformAccessory, device: DiscoveredDevice): void {
-    this.getOrCreateBridgedAccessory(accessory, device.modelKey)
-      ?.sync(device as unknown as Record<string, unknown>)
+    this.getOrCreateBridgedAccessory(accessory, device.modelKey as SupportedModelKey)
+      .sync(device as unknown as Record<string, unknown>)
     if (device.modelKey === 'camera')
       this.attachStreaming(accessory, device)
   }
@@ -607,7 +604,7 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
     this.log.info(`Removed "${accessory.displayName}".`)
   }
 
-  private getOrCreateBridgedAccessory(accessory: PlatformAccessory, modelKey: string): BridgedAccessory | undefined {
+  private getOrCreateBridgedAccessory(accessory: PlatformAccessory, modelKey: SupportedModelKey): BridgedAccessory {
     const existing = this.bridgedAccessories.get(accessory.UUID)
     if (existing)
       return existing
@@ -617,15 +614,12 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
       accessory,
       writer: this.accessoryWriter,
     }
-    const created: BridgedAccessory | undefined = modelKey === 'camera'
+    const created: BridgedAccessory = modelKey === 'camera'
       ? new CameraAccessory(common)
       : modelKey === 'light'
         ? new LightAccessory(common)
-        : modelKey === 'chime'
-          ? new ChimeAccessory(common)
-          : undefined
-    if (created)
-      this.bridgedAccessories.set(accessory.UUID, created)
+        : new ChimeAccessory(common)
+    this.bridgedAccessories.set(accessory.UUID, created)
     return created
   }
 
@@ -767,17 +761,17 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
       return
     }
     const item = (frame as { item?: unknown })?.item
+    const modelKey = (item as { modelKey?: unknown })?.modelKey
+    if (typeof modelKey === 'string' && !isSupportedModelKey(modelKey))
+      return
     if (type === 'add' || type === 'remove' || Array.isArray((item as { id?: unknown })?.id)) {
       this.discoverSafely()
       return
     }
-    const modelKey = (item as { modelKey?: unknown })?.modelKey
-    if (typeof modelKey !== 'string')
+    if (!isSupportedModelKey(modelKey))
       return
 
-    const schema = deviceSchemas.get(modelKey)
-    if (!schema)
-      return
+    const schema = deviceSchemas.get(modelKey)!
 
     const parsed = schema.safeParse(item)
     if (!parsed.success) {
@@ -801,13 +795,11 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
     }
 
     const bridged = this.getOrCreateBridgedAccessory(accessory, modelKey)
-    if (bridged) {
-      try {
-        bridged.sync(merged as unknown as Record<string, unknown>)
-      }
-      catch (error) {
-        this.log.warn(`Could not rebuild services for "${label}": ${errorMessage(error)}`)
-      }
+    try {
+      bridged.sync(merged as unknown as Record<string, unknown>)
+    }
+    catch (error) {
+      this.log.warn(`Could not rebuild services for "${label}": ${errorMessage(error)}`)
     }
     if (modelKey === 'camera') {
       this.updateCameraSourceState(accessory.UUID, merged)

@@ -160,10 +160,9 @@ export async function testConnectionRequest(payload = {}, deps) {
 }
 
 export async function discoverRequest(payload = {}, deps) {
-  const [cameras, lights, sensors, chimes] = await Promise.all([
+  const [cameras, lights, chimes] = await Promise.all([
     getList('/cameras', payload, deps),
     getList('/lights', payload, deps),
-    getList('/sensors', payload, deps),
     getList('/chimes', payload, deps),
   ])
 
@@ -184,7 +183,6 @@ export async function discoverRequest(payload = {}, deps) {
     devices: [
       ...cameras.map(d => slim(d, 'camera')),
       ...lights.map(d => slim(d, 'light')),
-      ...sensors.map(d => slim(d, 'sensor')),
       ...chimes.map(d => slim(d, 'chime')),
     ],
   }

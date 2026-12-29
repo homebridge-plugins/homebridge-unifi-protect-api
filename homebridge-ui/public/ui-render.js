@@ -92,9 +92,7 @@ export function renderTabs(doc, labels, { onLayoutChange } = {}) {
 const GROUP_LABELS = {
   camera: 'Cameras',
   light: 'Lights',
-  sensor: 'Sensors',
   chime: 'Chimes',
-  viewer: 'Viewers',
 }
 
 /**
@@ -146,7 +144,7 @@ export function renderDeviceList(doc, devices, onSelect) {
         : 'none'
     }
     // A heading over nothing is worse than no heading: filtering to one camera
-    // otherwise still shows SENSORS and CHIMES with empty space under them.
+    // otherwise still shows LIGHTS and CHIMES with empty space under them.
     for (const group of groups) {
       group.heading.style.display = group.rows.some(row => row.style.display !== 'none')
         ? ''

@@ -210,10 +210,33 @@ describe('renderTabs', () => {
 })
 
 describe('renderDeviceList', () => {
-  it('groups devices by type', () => {
-    const { list } = renderDeviceList(doc, DEVICES, () => {}) as unknown as { list: FakeElement }
+  it('groups supported devices by type and omits unsupported sensor and viewer entries', () => {
+    const withUnsupported = [
+      ...DEVICES,
+      {
+        id: 's1',
+        name: 'Door Sensor',
+        type: 'sensor',
+        hasSpeaker: false,
+        hasMic: false,
+        hasPackageCamera: false,
+      },
+      {
+        id: 'v1',
+        name: 'Wall Viewport',
+        type: 'viewer',
+        hasSpeaker: false,
+        hasMic: false,
+        hasPackageCamera: false,
+      },
+    ]
+    const { list, rows } = renderDeviceList(doc, withUnsupported, () => {}) as unknown as {
+      list: FakeElement
+      rows: () => FakeElement[]
+    }
     const headings = (list.children as FakeElement[]).filter(c => c.className.includes('list-group-item-secondary'))
     expect(headings.map(h => h.textContent)).toEqual(['Cameras', 'Chimes'])
+    expect(rows().map(r => r.dataset.id)).toEqual(['a', 'b', 'c'])
   })
 
   it('filters by name, case-insensitively', () => {
