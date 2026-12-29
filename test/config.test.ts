@@ -653,7 +653,7 @@ describe('storeConsoleCert', () => {
 })
 
 describe('config.schema.json and custom UI contract', () => {
-  it('declares accurate Homebridge custom UI metadata and password-masked apiKey', () => {
+  it('declares accurate Homebridge custom UI metadata, standard JSON Schema required list, and password-masked apiKey', () => {
     const schema = JSON.parse(
       readFileSync(new URL('../config.schema.json', import.meta.url), 'utf8'),
     ) as {
@@ -663,10 +663,9 @@ describe('config.schema.json and custom UI contract', () => {
       customUi: boolean
       customUiPath: string
       schema: {
-        properties: {
-          apiKey: { type: string, format?: string, required?: boolean }
-          maxStreams: { minimum?: number, maximum?: number }
-        }
+        type: string
+        required?: string[]
+        properties: Record<string, { type: string, format?: string, required?: unknown, minimum?: number, maximum?: number }>
       }
     }
 
@@ -675,9 +674,13 @@ describe('config.schema.json and custom UI contract', () => {
     expect(schema.singular).toBe(true)
     expect(schema.customUi).toBe(true)
     expect(schema.customUiPath).toBe('./homebridge-ui')
-    expect(schema.schema.properties.apiKey.format).toBe('password')
-    expect(schema.schema.properties.maxStreams.minimum).toBe(MAX_STREAMS_RANGE.min)
-    expect(schema.schema.properties.maxStreams.maximum).toBe(MAX_STREAMS_RANGE.max)
+    expect(schema.schema.type).toBe('object')
+    expect(schema.schema.required).toEqual(['name', 'host', 'apiKey'])
+    for (const property of Object.values(schema.schema.properties))
+      expect(property.required).toBeUndefined()
+    expect(schema.schema.properties.apiKey?.format).toBe('password')
+    expect(schema.schema.properties.maxStreams?.minimum).toBe(MAX_STREAMS_RANGE.min)
+    expect(schema.schema.properties.maxStreams?.maximum).toBe(MAX_STREAMS_RANGE.max)
   })
 
   it('keeps homebridge-ui/public/index.html free of document wrapper tags', () => {

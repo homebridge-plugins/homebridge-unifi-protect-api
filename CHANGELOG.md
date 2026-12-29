@@ -6,6 +6,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-30
+
+### Fixed
+
+- Move required property declarations in `config.schema.json` from individual fields (`name`, `host`, `apiKey`) to the containing object's `"required": ["name", "host", "apiKey"]` array (#100).
+- Omit unsupported separate UniFi Protect sensors and viewers from HomeKit discovery, device-update handling, and the settings UI, and automatically unregister any previously cached separate sensor or viewer accessories until dedicated support is added (#100).
+
+### Removed
+
+- Remove Codecov upload and the `Coverage Gate` workflow in preparation for transferring to the Homebridge plugins organization (Vitest coverage thresholds in `vitest.config.ts` remain enforced in CI).
+
 ## [2.0.0] - 2026-12-22
 
 ### Breaking Changes

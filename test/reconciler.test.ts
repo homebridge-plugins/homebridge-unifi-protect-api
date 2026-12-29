@@ -333,4 +333,93 @@ describe('inventoryReconciler', () => {
       vi.useRealTimers()
     }
   })
+
+  it('omits unsupported sensor and viewer devices and unregisters cached ones immediately', () => {
+    const reconciler = new InventoryReconciler({
+      uuidFor,
+      isExposed: () => true,
+      now: () => 1_000,
+    })
+
+    const existing = makeCached([
+      {
+        uuid: 'uuid-cam1',
+        displayName: 'Doorbell',
+        deviceId: 'cam1',
+        modelKey: 'camera',
+      },
+      {
+        uuid: 'uuid-sensor1',
+        displayName: 'Door Sensor',
+        deviceId: 'sensor1',
+        modelKey: 'sensor',
+      },
+      {
+        uuid: 'uuid-viewer1',
+        displayName: 'Wall Viewport',
+        deviceId: 'viewer1',
+        modelKey: 'viewer',
+      },
+    ])
+    const devices: DiscoveredDevice[] = [
+      { id: 'cam1', name: 'Doorbell', modelKey: 'camera' },
+      { id: 'sensor1', name: 'Door Sensor', modelKey: 'sensor' },
+      { id: 'viewer1', name: 'Wall Viewport', modelKey: 'viewer' },
+      { id: 'missing-model', name: 'Unknown' } as unknown as DiscoveredDevice,
+      { id: 'chime1', name: 'Hallway', modelKey: 'chime' },
+    ]
+
+    const plan = reconciler.reconcile(devices, existing)
+
+    expect(plan.preservedAllDueToEmptyInventory).toBe(false)
+    expect(plan.register.map(a => a.uuid)).toEqual(['uuid-chime1'])
+    expect(plan.sync.map(a => a.uuid)).toEqual(['uuid-cam1'])
+    expect(plan.deferred).toEqual([])
+    expect(plan.unregister).toEqual([
+      { uuid: 'uuid-sensor1', displayName: 'Door Sensor', evictDeviceId: undefined },
+      { uuid: 'uuid-viewer1', displayName: 'Wall Viewport', evictDeviceId: undefined },
+    ])
+  })
+
+  it('unregisters cached unsupported accessories even when inventory is empty while preserving supported ones', () => {
+    const reconciler = new InventoryReconciler({
+      uuidFor,
+      isExposed: () => true,
+      now: () => 1_000,
+    })
+
+    // Mixed cache: sensor removed immediately, camera preserved under empty-inventory floor.
+    const mixed = reconciler.reconcile([], makeCached([
+      {
+        uuid: 'uuid-cam1',
+        displayName: 'Doorbell',
+        deviceId: 'cam1',
+        modelKey: 'camera',
+      },
+      {
+        uuid: 'uuid-sensor1',
+        displayName: 'Door Sensor',
+        deviceId: 'sensor1',
+        modelKey: 'sensor',
+      },
+    ]))
+    expect(mixed.preservedAllDueToEmptyInventory).toBe(true)
+    expect(mixed.unregister).toEqual([
+      { uuid: 'uuid-sensor1', displayName: 'Door Sensor', evictDeviceId: undefined },
+    ])
+
+    // Unsupported-only cache: removed immediately with no supported cache left to preserve.
+    const unsupportedOnly = reconciler.reconcile([], makeCached([
+      {
+        uuid: 'uuid-viewer1',
+        displayName: 'Wall Viewport',
+        deviceId: 'viewer1',
+        modelKey: 'viewer',
+      },
+    ]))
+    expect(unsupportedOnly.preservedAllDueToEmptyInventory).toBe(false)
+    expect(unsupportedOnly.unregister).toEqual([
+      { uuid: 'uuid-viewer1', displayName: 'Wall Viewport', evictDeviceId: undefined },
+    ])
+  })
 })

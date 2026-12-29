@@ -8,6 +8,23 @@ import { boundedName, safeText } from './accessories/accessory-helpers.js'
  */
 export const CONFIRM_REMOVAL_MS = 60_000
 
+/**
+ * Protect `modelKey` values currently bridged as HomeKit accessories.
+ * Separate Protect sensors and viewers are omitted until dedicated accessory
+ * support is implemented.
+ */
+export type SupportedModelKey = 'camera' | 'light' | 'chime'
+
+export const SUPPORTED_MODEL_KEYS: ReadonlySet<string> = new Set<SupportedModelKey>([
+  'camera',
+  'light',
+  'chime',
+])
+
+export function isSupportedModelKey(modelKey: unknown): modelKey is SupportedModelKey {
+  return typeof modelKey === 'string' && SUPPORTED_MODEL_KEYS.has(modelKey)
+}
+
 /** The fields inventory reconciliation needs. `name` is nullable on the wire. */
 export interface DiscoveredDevice {
   id: string
@@ -40,6 +57,8 @@ export interface CachedAccessory {
   displayName: string
   /** Underlying Protect device id from `accessory.context.device`, when present. */
   deviceId?: string
+  /** Underlying Protect `modelKey` from `accessory.context.device`, when present. */
+  modelKey?: string
 }
 
 export interface RegisterAction {
@@ -88,6 +107,8 @@ export interface InventoryReconcilerOptions {
   uuidFor: (deviceId: string) => string
   /** Returns whether the user's current config exposes the given Protect device id. */
   isExposed: (deviceId: string) => boolean
+  /** Returns whether a Protect `modelKey` is supported as a Bridged Accessory. Defaults to `SUPPORTED_MODEL_KEYS`. */
+  isSupportedModel?: (modelKey: string) => boolean
   /**
    * Monotonic duration (ms) a missing Bridged Accessory must remain absent
    * before unregistration is confirmed. Defaults to `CONFIRM_REMOVAL_MS` (60s).
@@ -133,6 +154,7 @@ export function deviceLabelFor(device: DiscoveredDevice): string {
 export class InventoryReconciler {
   private readonly uuidFor: (deviceId: string) => string
   private readonly isExposed: (deviceId: string) => boolean
+  private readonly isSupportedModel: (modelKey: string) => boolean
   private readonly confirmRemovalAfterMs: number
   private readonly now: () => number
   /**
@@ -148,6 +170,7 @@ export class InventoryReconciler {
   constructor(options: InventoryReconcilerOptions) {
     this.uuidFor = options.uuidFor
     this.isExposed = options.isExposed
+    this.isSupportedModel = options.isSupportedModel ?? (modelKey => SUPPORTED_MODEL_KEYS.has(modelKey))
     this.confirmRemovalAfterMs = options.confirmRemovalAfterMs ?? CONFIRM_REMOVAL_MS
     this.now = options.now ?? (() => performance.now())
   }
@@ -157,12 +180,14 @@ export class InventoryReconciler {
     existing: ReadonlyMap<string, CachedAccessory>,
   ): ReconcilePlan {
     const wanted = new Map<string, { device: DiscoveredDevice, label: string }>()
-    // Every device the Console actually reported, before the expose filter.
+    // Every supported device the Console actually reported, before the expose filter.
     const reported = new Set<string>()
     let usable = 0
     let skippedWithoutId = 0
 
     for (const device of devices) {
+      if (typeof device.modelKey !== 'string' || !this.isSupportedModel(device.modelKey))
+        continue
       // `validate` degrades to the raw payload on a schema mismatch, so `id` is
       // only probably a string. `hap.uuid.generate(undefined)` throws inside
       // crypto, and discovery runs off a fire-and-forget promise.
@@ -207,28 +232,51 @@ export class InventoryReconciler {
         this.pendingRemoval.delete(uuid)
     }
 
+    // Cached accessories for unsupported device types (for example, separate
+    // sensors or viewers cached by an earlier release) are always removed
+    // immediately rather than deferred behind the partial-inventory window.
+    const unsupportedUnregister: UnregisterAction[] = []
+    const unsupportedUuids = new Set<string>()
+    let supportedExistingCount = 0
+    for (const [uuid, cached] of existing) {
+      if (cached.modelKey !== undefined && !this.isSupportedModel(cached.modelKey)) {
+        this.pendingRemoval.delete(uuid)
+        unsupportedUuids.add(uuid)
+        unsupportedUnregister.push({
+          uuid,
+          displayName: cached.displayName,
+          evictDeviceId: undefined,
+        })
+      }
+      else {
+        supportedExistingCount++
+      }
+    }
+
     // Belt to the client's braces. An inventory that is empty while the cache is
     // not is far more likely a Console answering during a reboot than a user who
     // deleted every device at once — and unregistering is irreversible: HomeKit
     // rooms, scenes and automations do not come back.
     // `usable`, not `devices.length` — an array of id-less objects is just as
     // broken a response as an empty one, and would wipe the cache identically.
-    if (usable === 0 && existing.size > 0) {
+    if (usable === 0 && supportedExistingCount > 0) {
       return {
         register,
         sync,
-        unregister: [],
+        unregister: unsupportedUnregister,
         deferred: [],
         skippedWithoutId,
         preservedAllDueToEmptyInventory: true,
       }
     }
 
-    const unregister: UnregisterAction[] = []
+    const unregister: UnregisterAction[] = [...unsupportedUnregister]
     const deferred: DeferredRemoval[] = []
     const now = this.now()
 
     for (const [uuid, cached] of existing) {
+      if (unsupportedUuids.has(uuid))
+        continue
       if (wanted.has(uuid)) {
         // Back in the inventory — whatever made it vanish was transient.
         this.pendingRemoval.delete(uuid)

@@ -59,7 +59,7 @@ All contributions from humans and from AI agents must obey this workflow:
 ### 7. Automated Quality Gates and Merge Criteria
 A pull request must pass all automated quality gates before the merge:
 - GitHub Copilot Code Review: Must pass with no blocking feedback.
-- Codecov Coverage Reports: Must pass with zero errors, zero warnings, and no coverage decrease below the repository target.
+- Coverage Thresholds: Must pass the measured baseline thresholds in `vitest.config.ts` (`npm run test:coverage`).
 - Branch Ruleset Checks: All necessary status checks in the default branch ruleset must pass.
 
 ---
@@ -91,11 +91,7 @@ npm run lint
 node --input-type=module -e "import fs from 'node:fs'; JSON.parse(fs.readFileSync('config.schema.json', 'utf8'))"
 ```
 
-The coverage must meet the measured baseline thresholds in `vitest.config.ts`.
-CI sends LCOV to Codecov on Node 24. The project status permits no coverage
-decrease, and tests must cover the changed lines. Authenticated uploads use the repository
-or organization `CODECOV_TOKEN` secret. Uploads from public forks use the tokenless
-support of Codecov. To get project and patch statuses, install the Codecov GitHub app.
+The coverage must meet the measured baseline thresholds in `vitest.config.ts` (enforced by CI on Node 24).
 The current Homebridge UI package supplies `hb-service`. It does not supply a `--schema-check`
 command. `npm test` covers the configuration and the custom UI behaviour.
 

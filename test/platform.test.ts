@@ -393,7 +393,7 @@ describe('uniFiProtectPlatform', () => {
   it('keeps ordinary names untouched and sanitises generated fallback names', async () => {
     expect(safeText('Front Door 2')).toBe('Front Door 2')
     expect(safeText('Gate\u202Ereverse\u2066d\u2069\u2028name next')).toBe('Gate reverse d name next')
-    const forged = { id: 'cam1\u001B]0;x', name: '\u001B\u001B', modelKey: 'camera\nreboot' }
+    const forged = { id: 'cam1\u001B]0;x', name: '\u001B\u001B', modelKey: 'camera' }
     const ctx = makePlatform()
     const client = makeClient([])
     client.getCameras = vi.fn(async () => [forged])
@@ -401,9 +401,9 @@ describe('uniFiProtectPlatform', () => {
 
     await ctx.platform.discover()
 
-    expect(ctx.platform.accessories.get(`uuid-${forged.id}`)!.displayName).toBe('Protect camera reboot cam1 ]0;x')
+    expect(ctx.platform.accessories.get(`uuid-${forged.id}`)!.displayName).toBe('Protect camera cam1 ]0;x')
     const added = log.info.mock.calls.flat().filter(line => typeof line === 'string' && line.startsWith('Added'))
-    expect(added).toEqual(['Added camera reboot "Protect camera reboot cam1 ]0;x".'])
+    expect(added).toEqual(['Added camera "Protect camera cam1 ]0;x".'])
   })
 
   it('forgets a removed camera cached stream urls after confirmation', async () => {
@@ -457,8 +457,8 @@ describe('uniFiProtectPlatform', () => {
     expect(ctx.platform.accessories.has('uuid-cam1')).toBe(false)
   })
 
-  it('reconciles lights, sensors, chimes and viewers, not only cameras', async () => {
-    const { platform } = makePlatform({
+  it('reconciles cameras, lights and chimes while omitting unsupported sensors and viewers', async () => {
+    const ctx = makePlatform({
       devices: [
         { id: 'cam1', name: 'Doorbell', modelKey: 'camera' },
         { id: 'light1', name: 'Floodlight', modelKey: 'light' },
@@ -468,17 +468,43 @@ describe('uniFiProtectPlatform', () => {
       ],
     })
 
-    await platform.discover()
+    // Simulate previously cached sensor and viewer accessories from an earlier release.
+    const cachedSensor = new FakePlatformAccessory('Door', 'uuid-sensor1')
+    cachedSensor.context.device = { id: 'sensor1', name: 'Door', modelKey: 'sensor' }
+    const cachedViewer = new FakePlatformAccessory('Wall', 'uuid-viewer1')
+    cachedViewer.context.device = { id: 'viewer1', name: 'Wall', modelKey: 'viewer' }
+    ctx.platform.configureAccessory(cachedSensor as never)
+    ctx.platform.configureAccessory(cachedViewer as never)
 
+    await ctx.platform.discover()
+
+    expect(ctx.client.getSensors).not.toHaveBeenCalled()
+    expect(ctx.client.getViewers).not.toHaveBeenCalled()
     expect([
-      ...platform.accessories.keys(),
+      ...ctx.platform.accessories.keys(),
     ].sort()).toEqual([
       'uuid-cam1',
       'uuid-chime1',
       'uuid-light1',
-      'uuid-sensor1',
-      'uuid-viewer1',
     ])
+    expect(ctx.api.unregisterPlatformAccessories).toHaveBeenCalledTimes(2)
+  })
+
+  it('unregisters cached unsupported accessories on empty inventory while preserving supported cameras', async () => {
+    const ctx = makePlatform({ devices: [] })
+    const cachedCam = new FakePlatformAccessory('Doorbell', 'uuid-cam1')
+    cachedCam.context.device = { id: 'cam1', name: 'Doorbell', modelKey: 'camera' }
+    const cachedSensor = new FakePlatformAccessory('Door', 'uuid-sensor1')
+    cachedSensor.context.device = { id: 'sensor1', name: 'Door', modelKey: 'sensor' }
+    ctx.platform.configureAccessory(cachedCam as never)
+    ctx.platform.configureAccessory(cachedSensor as never)
+
+    await ctx.platform.discover()
+
+    expect([
+      ...ctx.platform.accessories.keys(),
+    ]).toEqual(['uuid-cam1'])
+    expect(ctx.api.unregisterPlatformAccessories).toHaveBeenCalledTimes(1)
   })
 
   it('unregisters a device immediately when excluded by config', async () => {
@@ -1104,11 +1130,12 @@ describe('uniFiProtectPlatform', () => {
     expect(JSON.stringify(log.warn.mock.calls)).not.toContain('sk-live-DO-NOT-LOG')
   })
 
-  it('wires LightAccessory, ChimeAccessory, and non-camera Viewer accessories cleanly', async () => {
+  it('wires LightAccessory and ChimeAccessory cleanly and ignores unsupported sensor and viewer updates', async () => {
     const light = lights[0]!
     const chime = chimes[0]!
     const viewer = { id: 'viewer1', name: 'Hallway', modelKey: 'viewer' }
-    const ctx = await withCameras([light, chime, viewer])
+    const sensor = { id: 'sensor1', name: 'Door', modelKey: 'sensor' }
+    const ctx = await withCameras([light, chime, viewer, sensor])
 
     // Light: on/off, brightness, PIR update, Write Grace.
     const lightAcc = ctx.platform.accessories.get(`uuid-${light.id}`) as unknown as FakeAccessory
@@ -1155,16 +1182,25 @@ describe('uniFiProtectPlatform', () => {
     })
     expect(chimeBulb.getCharacteristic(C.Brightness).value).toBe(40)
 
-    // Viewer: no services or controllers on discovery or update.
-    const viewerAcc = ctx.platform.accessories.get('uuid-viewer1') as unknown as FakePlatformAccessory
-    expect(viewerAcc.controllers).toEqual([])
-    expect(viewerAcc.services).toEqual([])
+    // Unsupported separate sensors and viewers: never registered and their frames do not trigger discovery.
+    expect(ctx.platform.accessories.has('uuid-viewer1')).toBe(false)
+    expect(ctx.platform.accessories.has('uuid-sensor1')).toBe(false)
+    const refresh = vi.spyOn(ctx.platform, 'discover')
     ctx.bus.emit('deviceUpdate', {
       type: 'update',
       item: { id: 'viewer1', modelKey: 'viewer', name: 'Hallway View' },
     })
-    expect(viewerAcc.displayName).toBe('Hallway View')
-    expect(viewerAcc.services).toEqual([])
+    ctx.bus.emit('deviceUpdate', {
+      type: 'add',
+      item: { id: 'sensor2', modelKey: 'sensor', name: 'Window' },
+    })
+    ctx.bus.emit('deviceUpdate', {
+      type: 'remove',
+      item: { id: 'viewer1', modelKey: 'viewer' },
+    })
+    expect(refresh).not.toHaveBeenCalled()
+    expect(ctx.platform.accessories.has('uuid-viewer1')).toBe(false)
+    expect(ctx.platform.accessories.has('uuid-sensor2')).toBe(false)
   })
 
   // -------------------------------------------------------------------------

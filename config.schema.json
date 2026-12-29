@@ -7,10 +7,11 @@
   "headerDisplay": "UniFi Protect over the official Integration API. Uses an API key — never your UniFi username or password. Configure everything below; no JSON editing required.",
   "schema": {
     "type": "object",
+    "required": ["name", "host", "apiKey"],
     "properties": {
-      "name": { "title": "Platform Name", "type": "string", "default": "UniFi Protect", "required": true },
-      "host": { "title": "Console IP or hostname", "type": "string", "required": true },
-      "apiKey": { "title": "API Key", "type": "string", "format": "password", "required": true },
+      "name": { "title": "Platform Name", "type": "string", "default": "UniFi Protect" },
+      "host": { "title": "Console IP or hostname", "type": "string" },
+      "apiKey": { "title": "API Key", "type": "string", "format": "password" },
       "maxStreams": { "title": "Maximum concurrent live views per camera", "description": "Per camera (local and WebRTC away views). Leave unset to use the HAP-NodeJS defaults.", "type": "integer", "minimum": 1, "maximum": 16 },
       "ffmpegPath": { "title": "ffmpeg path", "description": "Leave unset to search /usr/bin, /usr/local/bin, then PATH.", "type": "string" }
     }

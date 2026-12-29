@@ -168,6 +168,18 @@ describe('discoverRequest', () => {
 
     expect(result.devices[0]?.hasMic).toBe(false)
   })
+
+  it('requests only supported device endpoints (cameras, lights, and chimes)', async () => {
+    const fetchImpl = vi.fn(async (_url: string) => ok([]))
+    await discoverRequest(creds, { fetchImpl: fetchImpl as never })
+
+    const paths = fetchImpl.mock.calls.map(([url]) => new URL(url).pathname)
+    expect(paths).toEqual([
+      '/proxy/protect/integration/v1/cameras',
+      '/proxy/protect/integration/v1/lights',
+      '/proxy/protect/integration/v1/chimes',
+    ])
+  })
 })
 
 describe('host validation', () => {
