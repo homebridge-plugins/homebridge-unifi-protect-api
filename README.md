@@ -4,6 +4,7 @@
 [![npm](https://img.shields.io/npm/v/homebridge-unifi-protect-api/latest?label=latest)](https://www.npmjs.com/package/homebridge-unifi-protect-api)
 [![GitHub release](https://img.shields.io/github/v/release/ruaan-deysel/homebridge-unifi-protect-api.svg)](https://github.com/ruaan-deysel/homebridge-unifi-protect-api/releases)
 [![npm](https://img.shields.io/npm/dt/homebridge-unifi-protect-api)](https://www.npmjs.com/package/homebridge-unifi-protect-api)
+[![certified-by-homebridge](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/homebridge/plugins/latest/assets/badges/homebridge-unifi-protect-api.json&style=flat)](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge)
 [![License](https://img.shields.io/github/license/ruaan-deysel/homebridge-unifi-protect-api)](./LICENSE)
 <!-- BADGES:END -->
 
