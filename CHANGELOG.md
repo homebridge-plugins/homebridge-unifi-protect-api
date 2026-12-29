@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Remove Codecov upload and the `Coverage Gate` workflow in preparation for transferring to the Homebridge plugins organization (Vitest coverage thresholds in `vitest.config.ts` remain enforced in CI).
 
+### Changed
+
+- Update package metadata and documentation repository URLs to `ruaan-deysel/homebridge-unifi-protect-api` so npm Sigstore provenance matches the transferred repository.
+
 ## [2.0.0] - 2026-12-22
 
 ### Breaking Changes
