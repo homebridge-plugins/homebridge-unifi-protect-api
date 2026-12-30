@@ -10,7 +10,7 @@ describe('settings', () => {
   })
   it('exposes the plugin identity used by Homebridge registration', () => {
     expect(PLATFORM_NAME).toBe('UniFiProtect')
-    expect(PLUGIN_NAME).toBe('homebridge-unifi-protect-api')
+    expect(PLUGIN_NAME).toBe('@homebridge-plugins/homebridge-unifi-protect-api')
   })
 
   it('points at the Protect Integration API, not the private API', () => {

@@ -7,7 +7,7 @@ this repository, including the issue and pull request governance rules.
 
 ### Issue tracker
 
-GitHub Issues on `tinkerologie/homebridge-unifi-protect-api`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues on `homebridge-plugins/homebridge-unifi-protect-api`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

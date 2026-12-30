@@ -1,18 +1,21 @@
 {
-  "name": "homebridge-unifi-protect-api",
+  "name": "@homebridge-plugins/homebridge-unifi-protect-api",
   "displayName": "UniFi Protect (API)",
   "type": "module",
   "version": "2.0.1",
   "description": "Homebridge plugin for UniFi Protect using the official Integration API. API key only — no username or password.",
   "author": "Ruaan Deysel",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/ruaan-deysel/homebridge-unifi-protect-api#readme",
+  "homepage": "https://github.com/homebridge-plugins/homebridge-unifi-protect-api#readme",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/ruaan-deysel/homebridge-unifi-protect-api.git"
+    "url": "git+https://github.com/homebridge-plugins/homebridge-unifi-protect-api.git"
   },
   "bugs": {
-    "url": "https://github.com/ruaan-deysel/homebridge-unifi-protect-api/issues"
+    "url": "https://github.com/homebridge-plugins/homebridge-unifi-protect-api/issues"
   },
   "keywords": [
     "homebridge-plugin",
