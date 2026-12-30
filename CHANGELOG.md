@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Rename package to `@homebridge-plugins/homebridge-unifi-protect-api`
+
 ## [2.0.1] - 2026-12-30
 
 ### Fixed
