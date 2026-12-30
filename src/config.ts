@@ -226,15 +226,29 @@ function writeFileAtomic(path: string, data: string): void {
   }
 }
 
+export interface SettingsForOptions {
+  /**
+   * Whether this Protect device is already cached as a HomeKit Bridged Accessory.
+   * When `true` and the device has no explicit `expose` override, it stays exposed
+   * even when `defaults.exposeNewDevices` is `false` so turning off auto-expose
+   * for new devices never wipes existing HomeKit rooms, scenes, or automations.
+   */
+  isBridgedAccessory?: boolean
+}
+
 /** Device overrides layered over the global defaults. */
-export function settingsFor(config: ProtectPluginConfig, deviceId: string): ResolvedDeviceSettings {
+export function settingsFor(
+  config: ProtectPluginConfig,
+  deviceId: string,
+  options: SettingsForOptions = {},
+): ResolvedDeviceSettings {
   const override = config.devices[deviceId]
   const recording: RecordingMode = override?.recording
     ?? (override?.hksv !== undefined
       ? (override.hksv ? 'prebuffer' : 'on-demand')
       : config.defaults.recording)
   return {
-    expose: override?.expose ?? config.defaults.exposeNewDevices,
+    expose: override?.expose ?? (options.isBridgedAccessory ? true : config.defaults.exposeNewDevices),
     quality: override?.quality ?? config.defaults.quality,
     // No global default: audio is opt-in per camera, deliberately. See the
     // schema comment — one console-wide switch is exactly the wrong shape for a

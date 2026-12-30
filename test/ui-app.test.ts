@@ -746,3 +746,20 @@ describe('layout height notifications use injected homebridge, never globals', (
     expect(homebridge.layoutFixCount()).toBe(beforeSelect + 1)
   })
 })
+
+describe('exposeNewDevices toggle guidance', () => {
+  it('explains that existing HomeKit accessories remain exposed and does not mutate per-device overrides when toggled off', async () => {
+    const { doc, homebridge } = await start()
+    const defaultsEl = doc.getElementById('defaults-controls')
+    const hint = byId(defaultsEl, 'defaults-exposeNewDevices-hint')
+    expect(hint.textContent).toMatch(/already in HomeKit/i)
+
+    const toggle = byId(defaultsEl, 'defaults-exposeNewDevices')
+    toggle.checked = false
+    await toggle.fire('change')
+
+    const stored = homebridge.stored() as { defaults?: { exposeNewDevices?: boolean }, devices?: Record<string, unknown> }
+    expect(stored.defaults?.exposeNewDevices).toBe(false)
+    expect(stored.devices).toEqual({})
+  })
+})

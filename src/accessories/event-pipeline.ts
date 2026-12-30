@@ -5,9 +5,11 @@ import { AUDIO_TYPE_TO_SUBTYPE, OBJECT_TYPE_TO_SUBTYPE, SENSOR_DESCRIPTORS } fro
 export type { SensorChange, SensorSubtype } from './sensors.js'
 
 /**
- * A sensor stuck on forever is the worst outcome here, so every active event
- * carries a deadline. Two minutes is generous — real motion events routinely run
- * for a minute — but bounded.
+ * A motion or object sensor stuck on forever is a bad UX, so non-safety events
+ * carry a deadline. Two minutes is generous — real motion events routinely run
+ * for a minute — but bounded. Life-safety alarms (smoke and CO) opt out via
+ * `SENSOR_DESCRIPTORS[subtype].failsafe === false` and remain active until the
+ * Console reports that the event has ended.
  */
 const FAILSAFE_MS = 120_000
 
@@ -31,7 +33,7 @@ interface RoutedEvent {
 interface ActiveEvent {
   deviceId: string
   subtypes: SensorSubtype[]
-  timer: ReturnType<typeof setTimeout>
+  timer?: ReturnType<typeof setTimeout>
 }
 
 export interface EventPipelineOptions {
@@ -202,8 +204,10 @@ export class EventPipeline {
   /** Cancels every active failsafe timer and permanently ignores future frames. */
   stop(): void {
     this.stopped = true
-    for (const entry of this.active.values())
-      clearTimeout(entry.timer)
+    for (const entry of this.active.values()) {
+      if (entry.timer)
+        clearTimeout(entry.timer)
+    }
     this.active.clear()
     this.holders.clear()
   }
@@ -241,12 +245,15 @@ export class EventPipeline {
     if (this.active.has(routed.eventId))
       return []
 
-    const timer = setTimeout(() => {
-      const changes = this.end(routed.eventId)
-      if (this.checkTracked(routed.deviceId))
-        this.dispatch(changes)
-    }, this.failsafeMs)
-    timer.unref?.()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    if (routed.subtypes.every(subtype => SENSOR_DESCRIPTORS[subtype].failsafe)) {
+      timer = setTimeout(() => {
+        const changes = this.end(routed.eventId)
+        if (this.checkTracked(routed.deviceId))
+          this.dispatch(changes)
+      }, this.failsafeMs)
+      timer.unref?.()
+    }
 
     this.active.set(routed.eventId, {
       deviceId: routed.deviceId,
@@ -269,7 +276,8 @@ export class EventPipeline {
     const entry = this.active.get(eventId)
     if (!entry)
       return []
-    clearTimeout(entry.timer)
+    if (entry.timer)
+      clearTimeout(entry.timer)
     this.active.delete(eventId)
 
     const changes: SensorChange[] = []

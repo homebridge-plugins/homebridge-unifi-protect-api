@@ -422,4 +422,45 @@ describe('inventoryReconciler', () => {
       { uuid: 'uuid-viewer1', displayName: 'Wall Viewport', evictDeviceId: undefined },
     ])
   })
+
+  it('passes whether a device is already cached to isExposed so exposeNewDevices: false only skips new devices', () => {
+    const overrides: Record<string, boolean | undefined> = {
+      cam2: false,
+      cam4: true,
+    }
+    const reconciler = new InventoryReconciler({
+      uuidFor,
+      isExposed: (deviceId, isExisting) => overrides[deviceId] ?? (!!isExisting),
+    })
+
+    const existing = makeCached([
+      {
+        uuid: 'uuid-cam1',
+        displayName: 'Existing Kept',
+        deviceId: 'cam1',
+        modelKey: 'camera',
+      },
+      {
+        uuid: 'uuid-cam2',
+        displayName: 'Existing Hidden',
+        deviceId: 'cam2',
+        modelKey: 'camera',
+      },
+    ])
+    const devices: DiscoveredDevice[] = [
+      { id: 'cam1', name: 'Existing Kept', modelKey: 'camera' },
+      { id: 'cam2', name: 'Existing Hidden', modelKey: 'camera' },
+      { id: 'cam3', name: 'New Skipped', modelKey: 'camera' },
+      { id: 'cam4', name: 'New Opted In', modelKey: 'camera' },
+    ]
+
+    const plan = reconciler.reconcile(devices, existing)
+
+    expect(plan.sync.map(a => a.uuid)).toEqual(['uuid-cam1'])
+    expect(plan.register.map(a => a.uuid)).toEqual(['uuid-cam4'])
+    expect(plan.unregister).toEqual([
+      { uuid: 'uuid-cam2', displayName: 'Existing Hidden', evictDeviceId: 'cam2' },
+    ])
+    expect(plan.deferred).toEqual([])
+  })
 })

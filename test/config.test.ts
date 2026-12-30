@@ -386,6 +386,29 @@ describe('settingsFor', () => {
     })
   })
 
+  it('keeps existing Bridged Accessories exposed when exposeNewDevices is false unless explicitly hidden', () => {
+    const strict = parseConfig({
+      ...minimal,
+      defaults: { exposeNewDevices: false },
+      devices: {
+        hidden: { expose: false },
+        explicit: { expose: true },
+      },
+    })
+    expect(strict.success).toBe(true)
+    if (!strict.success)
+      return
+
+    // Existing Bridged Accessories without an override remain exposed.
+    expect(settingsFor(strict.data, 'existing-no-override', { isBridgedAccessory: true }).expose).toBe(true)
+    // Explicit expose: false still hides an existing Bridged Accessory.
+    expect(settingsFor(strict.data, 'hidden', { isBridgedAccessory: true }).expose).toBe(false)
+    // Explicit expose: true exposes a brand-new device even when exposeNewDevices is false.
+    expect(settingsFor(strict.data, 'explicit', { isBridgedAccessory: false }).expose).toBe(true)
+    // Brand-new devices without an override follow exposeNewDevices: false.
+    expect(settingsFor(strict.data, 'brand-new', { isBridgedAccessory: false }).expose).toBe(false)
+  })
+
   it('leaves hksv off by default and defaults recording to on-demand', () => {
     expect(settingsFor(data, 'unseen').hksv).toBe(false)
     expect(settingsFor(data, 'unseen').recording).toBe('on-demand')

@@ -228,7 +228,7 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
 
     this.reconciler = new InventoryReconciler({
       uuidFor: id => this.api.hap.uuid.generate(id),
-      isExposed: id => settingsFor(this.config!, id).expose,
+      isExposed: (id, isBridgedAccessory) => settingsFor(this.config!, id, { isBridgedAccessory }).expose,
       confirmRemovalAfterMs: deps.confirmRemovalAfterMs,
       now: deps.now,
     })
@@ -709,8 +709,9 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
 
     if (!this.busWired) {
       this.busWired = true
-      events.on('resyncRequired', () => {
-        this.eventPipeline.clearAll()
+      events.on('resyncRequired', (channel) => {
+        if (channel === 'events')
+          this.eventPipeline.clearAll()
         this.discoverSafely()
       })
       events.on('disconnected', () => {

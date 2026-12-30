@@ -526,6 +526,44 @@ describe('uniFiProtectPlatform', () => {
     expect(excluded.platform.accessories.size).toBe(0)
   })
 
+  it('preserves cached accessories without an override when exposeNewDevices is false while skipping new ones', async () => {
+    const existingKept = { id: 'cam1', name: 'Doorbell', modelKey: 'camera' }
+    const existingHidden = { id: 'cam2', name: 'Garage', modelKey: 'camera' }
+    const newSkipped = { id: 'cam3', name: 'Driveway', modelKey: 'camera' }
+    const newOptedIn = { id: 'cam4', name: 'Backyard', modelKey: 'camera' }
+
+    const ctx = makePlatform({
+      config: {
+        ...validConfig,
+        defaults: { exposeNewDevices: false },
+        devices: {
+          cam2: { expose: false },
+          cam4: { expose: true },
+        },
+      },
+      devices: [
+        existingKept,
+        existingHidden,
+        newSkipped,
+        newOptedIn,
+      ],
+    })
+    const cachedKept = new FakePlatformAccessory('Doorbell', 'uuid-cam1')
+    cachedKept.context.device = existingKept
+    const cachedHidden = new FakePlatformAccessory('Garage', 'uuid-cam2')
+    cachedHidden.context.device = existingHidden
+    ctx.platform.configureAccessory(cachedKept as never)
+    ctx.platform.configureAccessory(cachedHidden as never)
+
+    await ctx.platform.discover()
+
+    expect([
+      ...ctx.platform.accessories.keys(),
+    ].sort()).toEqual(['uuid-cam1', 'uuid-cam4'])
+    expect(ctx.api.unregisterPlatformAccessories).toHaveBeenCalledTimes(1)
+    expect(ctx.api.registerPlatformAccessories).toHaveBeenCalledTimes(1)
+  })
+
   it('clears tracker-owned sensors on cached camera accessories at startup', () => {
     const { platform } = makePlatform()
     const cam = new FakePlatformAccessory('Driveway', 'uuid-cam1')
@@ -990,6 +1028,37 @@ describe('uniFiProtectPlatform', () => {
     finally {
       vi.useRealTimers()
     }
+  })
+
+  it('keeps active smoke and CO alarms across devices-channel resyncs and clears them only on events-channel resyncs', async () => {
+    const alarmCam = {
+      ...camera('Doorbell'),
+      smartDetectSettings: {
+        objectTypes: [],
+        audioTypes: ['alrmSmoke', 'alrmCmonx'],
+      },
+    }
+    const ctx = await withCameras([alarmCam])
+    const smokeService = doorbellOf(ctx.accessories).getServiceById(S.SmokeSensor, 'audio-alrmSmoke')!
+
+    ctx.bus.emit('protectEvent', {
+      type: 'add',
+      item: {
+        id: 'smoke-live-1',
+        device: DOORBELL,
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+
+    // Reconnecting the `devices` channel must not clear an active alarm on `events`.
+    ctx.bus.emit('resyncRequired', 'devices')
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+
+    // Reconnecting the `events` channel clears active events since missed ends are not replayed.
+    ctx.bus.emit('resyncRequired', 'events')
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
   })
 
   it('handles deviceUpdate add, remove, bulk-id coalescing, and ignores updates after shutdown', async () => {
@@ -2056,8 +2125,8 @@ describe('live config.json reload', () => {
     expect(log.warn.mock.calls.flat().join(' ')).toContain('dispose boom')
     expect(ctx.platform.accessories.has(`uuid-${cam1.id}`)).toBe(false)
 
-    // resyncRequired clears active events -> applyChanges skips the removed cam1 accessory safely.
-    expect(() => ctx.bus.emit('resyncRequired')).not.toThrow()
+    // resyncRequired on the events channel clears active events -> applyChanges skips the removed cam1 accessory safely.
+    expect(() => ctx.bus.emit('resyncRequired', 'events')).not.toThrow()
     ctx.api.emit('shutdown')
   })
 
