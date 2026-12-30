@@ -184,18 +184,21 @@ export async function startUi(doc, homebridge, win = globalThis) {
 
   const defaultsControlsEl = doc.getElementById('defaults-controls')
 
-  const defaultToggle = (key, defaultsKey, label) => {
-    const { wrap, input } = renderToggle(doc, `defaults-${defaultsKey}`, label, NEEDS_RESTART.has(key))
+  {
+    const { wrap, input } = renderToggle(doc, 'defaults-exposeNewDevices', 'Expose new devices in HomeKit', NEEDS_RESTART.has('expose'))
     const sync = (config) => {
-      input.checked = Boolean(config.defaults[defaultsKey])
+      input.checked = Boolean(config.defaults.exposeNewDevices)
     }
     sync(store.get())
     store.subscribe(sync)
-    input.addEventListener('change', () => setDefault(defaultsKey, input.checked))
-    defaultsControlsEl.append(wrap)
+    input.addEventListener('change', () => setDefault('exposeNewDevices', input.checked))
+    const hint = doc.createElement('div')
+    hint.id = 'defaults-exposeNewDevices-hint'
+    hint.className = 'form-text text-muted small mb-2'
+    hint.textContent = 'Applies only to newly discovered devices. Devices already in HomeKit stay exposed unless explicitly disabled.'
+    describe(input, hint.id)
+    defaultsControlsEl.append(wrap, hint)
   }
-
-  defaultToggle('expose', 'exposeNewDevices', 'Expose new devices in HomeKit')
 
   {
     const { wrap, select } = renderRecordingSelect(doc, { id: 'defaults' }, defaultFor(store.get(), 'recording'), NEEDS_RESTART.has('recording'))

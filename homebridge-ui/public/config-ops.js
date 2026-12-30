@@ -361,6 +361,11 @@ export function clearDeviceSetting(config, deviceId, key) {
  * Writes an override only when it differs from the effective default, so an
  * untouched device contributes nothing to config.json and changing a default
  * actually moves every untouched device.
+ *
+ * Exception: explicit `expose: false` is always kept even when
+ * `defaults.exposeNewDevices` is `false`, because `exposeNewDevices` only
+ * governs devices not yet in HomeKit — stripping `expose: false` to `undefined`
+ * would leave an already-bridged accessory exposed.
  */
 export function setDeviceSetting(config, deviceId, key, value) {
   const devices = { ...config.devices }
@@ -373,7 +378,7 @@ export function setDeviceSetting(config, deviceId, key, value) {
   else if (key === 'hksv')
     delete entry.recording
 
-  if (same(value, defaultFor(config, key)))
+  if (same(value, defaultFor(config, key)) && !(key === 'expose' && value === false))
     delete entry[key]
   else
     entry[key] = value

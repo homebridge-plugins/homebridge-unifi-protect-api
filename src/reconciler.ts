@@ -105,8 +105,11 @@ export interface ReconcilePlan {
 export interface InventoryReconcilerOptions {
   /** Maps a Protect device id to its stable HomeKit Bridged Accessory UUID. */
   uuidFor: (deviceId: string) => string
-  /** Returns whether the user's current config exposes the given Protect device id. */
-  isExposed: (deviceId: string) => boolean
+  /**
+   * Returns whether the user's current config exposes the given Protect device id.
+   * `isBridgedAccessory` is `true` when the device already has a cached HomeKit Bridged Accessory.
+   */
+  isExposed: (deviceId: string, isBridgedAccessory: boolean) => boolean
   /** Returns whether a Protect `modelKey` is supported as a Bridged Accessory. Defaults to `SUPPORTED_MODEL_KEYS`. */
   isSupportedModel?: (modelKey: string) => boolean
   /**
@@ -153,7 +156,7 @@ export function deviceLabelFor(device: DiscoveredDevice): string {
  */
 export class InventoryReconciler {
   private readonly uuidFor: (deviceId: string) => string
-  private readonly isExposed: (deviceId: string) => boolean
+  private readonly isExposed: (deviceId: string, isBridgedAccessory: boolean) => boolean
   private readonly isSupportedModel: (modelKey: string) => boolean
   private readonly confirmRemovalAfterMs: number
   private readonly now: () => number
@@ -200,7 +203,7 @@ export class InventoryReconciler {
       reported.add(uuid)
       // Counted before the expose filter: flipping every device to
       // `expose: false` is a legitimate removal and must still unregister.
-      if (!this.isExposed(device.id))
+      if (!this.isExposed(device.id, existing.has(uuid)))
         continue
       wanted.set(uuid, {
         device,

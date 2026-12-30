@@ -6,9 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-31
+
 ### Changed
 
-- Rename package to `@homebridge-plugins/homebridge-unifi-protect-api`
+- Rename package to `@homebridge-plugins/homebridge-unifi-protect-api` (#104).
+
+### Fixed
+
+- Keep smoke (`audio-alrmSmoke`) and CO (`audio-alrmCmonx`) alarms active until the Console reports the event has ended instead of auto-clearing them after the 2-minute motion failsafe timer, and scope `EventPipeline.clearAll()` on `resyncRequired` to the `events` WebSocket channel so `devices`-channel reconnects do not clear active alarms (#106).
+- Restrict `defaults.exposeNewDevices: false` to newly discovered devices not yet cached in HomeKit so existing Bridged Accessories stay exposed unless explicitly disabled (`devices[id].expose: false`), persist explicit `expose: false` in the Settings UI when `exposeNewDevices` is `false`, and add guidance under the toggle (#106).
 
 ## [2.0.1] - 2026-12-30
 

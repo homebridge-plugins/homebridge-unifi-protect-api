@@ -39,6 +39,13 @@ export interface SensorDescriptor {
   readonly kind: SensorKind
   /** Stateless sensors (doorbell press) fire once and are never held or cleared on startup. */
   readonly stateless: boolean
+  /**
+   * Whether an unended event automatically clears after `EventPipeline`'s failsafe
+   * deadline. True for motion and object detections; false for life-safety smoke
+   * and CO alarms (which must remain active until the Console reports event end)
+   * and stateless sensors.
+   */
+  readonly failsafe: boolean
 }
 
 export interface SensorChange {
@@ -54,6 +61,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'motion',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-person': {
     subtype: 'detect-person',
@@ -62,6 +70,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-vehicle': {
     subtype: 'detect-vehicle',
@@ -70,6 +79,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-animal': {
     subtype: 'detect-animal',
@@ -78,6 +88,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-package': {
     subtype: 'detect-package',
@@ -86,6 +97,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-licensePlate': {
     subtype: 'detect-licensePlate',
@@ -94,6 +106,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'detect-face': {
     subtype: 'detect-face',
@@ -102,6 +115,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'object',
     kind: 'motion',
     stateless: false,
+    failsafe: true,
   },
   'audio-alrmSmoke': {
     subtype: 'audio-alrmSmoke',
@@ -110,6 +124,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'audio',
     kind: 'smoke',
     stateless: false,
+    failsafe: false,
   },
   'audio-alrmCmonx': {
     subtype: 'audio-alrmCmonx',
@@ -118,6 +133,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'audio',
     kind: 'co',
     stateless: false,
+    failsafe: false,
   },
   'ring': {
     subtype: 'ring',
@@ -125,6 +141,7 @@ export const SENSOR_DESCRIPTORS: Readonly<Record<SensorSubtype, SensorDescriptor
     source: 'ring',
     kind: 'doorbell',
     stateless: true,
+    failsafe: false,
   },
 }
 

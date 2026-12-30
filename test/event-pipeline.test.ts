@@ -554,6 +554,80 @@ describe('eventPipeline', () => {
     expect(pipeline.activeCount).toBe(0)
   })
 
+  it('keeps smoke and CO alarms active past failsafeMs until the Console ends the event', () => {
+    const { pipeline, batches } = makePipeline({ failsafeMs: 1000 })
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'smoke1',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'co1',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmCmonx'],
+      },
+    })
+    expect(pipeline.activeCount).toBe(2)
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Well past failsafeMs (e.g. an hour): alarms must remain active.
+    vi.advanceTimersByTime(3_600_000)
+    expect(pipeline.activeCount).toBe(2)
+    expect(batches).toEqual([
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true },
+      ],
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: true },
+      ],
+    ])
+
+    // Only explicit Console end frames clear them.
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'smoke1',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 5000,
+      },
+    })
+    expect(pipeline.activeCount).toBe(1)
+    expect(batches[2]).toEqual([
+      { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false },
+    ])
+
+    // clearAll() still clears remaining active CO alarm cleanly.
+    pipeline.clearAll()
+    expect(pipeline.activeCount).toBe(0)
+    expect(batches[3]).toEqual([
+      { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: false },
+    ])
+
+    // stop() while a timerless smoke alarm is active clears state cleanly without throwing.
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'smoke2',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    expect(pipeline.activeCount).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
+    pipeline.stop()
+    expect(pipeline.activeCount).toBe(0)
+  })
+
   it('drops the failsafe clear silently if the device was untracked before expiry', () => {
     const tracked = new Set(['cam1'])
     const { pipeline, batches } = makePipeline({ trackedDevices: tracked, failsafeMs: 1000 })

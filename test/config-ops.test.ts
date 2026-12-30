@@ -79,6 +79,18 @@ describe('setDeviceSetting', () => {
     setDeviceSetting(original, 'cam1', 'hksv', true)
     expect(original.devices).toEqual({})
   })
+
+  it('persists explicit expose: false even when defaults.exposeNewDevices is false so existing accessories can be hidden', () => {
+    const base = ensureConfig({
+      defaults: { ...DEFAULTS, exposeNewDevices: false },
+    })
+    const hidden = setDeviceSetting(base, 'cam1', 'expose', false)
+    expect(hidden.devices.cam1).toEqual({ expose: false })
+
+    // Resetting via clearDeviceSetting still removes the explicit override.
+    const cleared = clearDeviceSetting(hidden, 'cam1', 'expose')
+    expect(cleared.devices.cam1).toBeUndefined()
+  })
 })
 
 describe('setDiscoveredDevices', () => {
