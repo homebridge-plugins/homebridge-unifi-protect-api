@@ -42,6 +42,7 @@ export const C = {
   MotionDetected: { name: 'MotionDetected' },
   SmokeDetected: { name: 'SmokeDetected', SMOKE_DETECTED: 1, SMOKE_NOT_DETECTED: 0 },
   CarbonMonoxideDetected: { name: 'CarbonMonoxideDetected', CO_LEVELS_ABNORMAL: 1, CO_LEVELS_NORMAL: 0 },
+  StatusFault: { name: 'StatusFault', NO_FAULT: 0, GENERAL_FAULT: 1 },
   ProgrammableSwitchEvent: { name: 'ProgrammableSwitchEvent', SINGLE_PRESS: 0 },
   CameraOperatingModeIndicator: { name: 'CameraOperatingModeIndicator' },
 }

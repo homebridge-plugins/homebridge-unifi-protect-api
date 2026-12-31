@@ -12,7 +12,7 @@ import type { CachedAccessory, DiscoveredDevice, SupportedModelKey } from './rec
 import { readFileSync, realpathSync, watch } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { safeText } from './accessories/accessory-helpers.js'
-import { applyChange, CameraAccessory, clearTrackedSensors, isUnderstood } from './accessories/camera.js'
+import { applyChange, CameraAccessory, clearTrackedSensors, isUnderstood, markAlarmSensorsFaulted } from './accessories/camera.js'
 import { ChimeAccessory } from './accessories/chime.js'
 import { EventPipeline } from './accessories/event-pipeline.js'
 import { LightAccessory } from './accessories/light.js'
@@ -710,8 +710,11 @@ export class UniFiProtectPlatform implements DynamicPlatformPlugin {
     if (!this.busWired) {
       this.busWired = true
       events.on('resyncRequired', (channel) => {
-        if (channel === 'events')
+        if (channel === 'events') {
           this.eventPipeline.clearAll()
+          for (const accessory of this.accessories.values())
+            markAlarmSensorsFaulted(this.api, accessory)
+        }
         this.discoverSafely()
       })
       events.on('disconnected', () => {

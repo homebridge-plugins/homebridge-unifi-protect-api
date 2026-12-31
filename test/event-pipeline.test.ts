@@ -605,10 +605,35 @@ describe('eventPipeline', () => {
       { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false },
     ])
 
-    // clearAll() still clears remaining active CO alarm cleanly.
+    // clearAll() clears motion/object events but preserves active smoke and CO alarms.
+    pipeline.ingest({
+      type: 'add',
+      item: { id: 'm1', device: 'cam1', type: 'motion' },
+    })
+    expect(pipeline.activeCount).toBe(2)
+
     pipeline.clearAll()
+    expect(pipeline.activeCount).toBe(1)
+    expect(batches[4]).toEqual([
+      { deviceId: 'cam1', subtype: 'motion', active: false },
+    ])
+
+    // Console end frame clears the preserved CO alarm; duplicate redeliveries are no-ops.
+    const coEnd = {
+      type: 'update',
+      item: {
+        id: 'co1',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmCmonx'],
+        end: 6000,
+      },
+    }
+    pipeline.ingest(coEnd)
+    pipeline.ingest(coEnd)
     expect(pipeline.activeCount).toBe(0)
-    expect(batches[3]).toEqual([
+    expect(batches).toHaveLength(6)
+    expect(batches[5]).toEqual([
       { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: false },
     ])
 
@@ -626,6 +651,160 @@ describe('eventPipeline', () => {
     expect(vi.getTimerCount()).toBe(0)
     pipeline.stop()
     expect(pipeline.activeCount).toBe(0)
+  })
+
+  it('clears a post-restart smoke or CO alarm once when its end arrives without disrupting newer active alarms', () => {
+    const { pipeline, batches } = makePipeline()
+    const preRestartEnd = {
+      type: 'update',
+      item: {
+        id: 'pre-restart-smoke',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 9000,
+      },
+    }
+
+    // End frame for an alarm that started before a restart emits active: false once.
+    pipeline.ingest(preRestartEnd)
+    // Redelivered end frame from Protect is ignored.
+    pipeline.ingest(preRestartEnd)
+    expect(batches).toEqual([
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false },
+      ],
+    ])
+
+    // An unseen end frame for an older alarm must not clear a newer active alarm on the same sensor.
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'live-co',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmCmonx'],
+      },
+    })
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'older-co',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmCmonx'],
+        end: 9500,
+      },
+    })
+    expect(batches).toEqual([
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false },
+      ],
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: true },
+      ],
+    ])
+    expect(pipeline.activeCount).toBe(1)
+  })
+
+  it('deduplicates redelivered end after a momentary smoke alarm and refreshes stale alarms on fresh Console updates', () => {
+    const { pipeline, batches } = makePipeline()
+
+    // Momentary smoke alarm followed by a redelivered end frame must not emit a duplicate clear.
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'momentary-smoke',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        start: 1,
+        end: 2,
+      },
+    })
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'momentary-smoke',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 2,
+      },
+    })
+    expect(batches).toEqual([
+      [
+        { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true },
+        { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false },
+      ],
+    ])
+
+    // Active smoke alarm marked stale on clearAll() re-emits active: true once on an ongoing Console update.
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'smoke-a',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    pipeline.clearAll()
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'smoke-a',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    // Second ongoing update after staleness cleared is a no-op.
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'smoke-a',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    expect(batches).toHaveLength(3)
+    expect(batches[2]).toEqual([
+      { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true },
+    ])
+
+    // Overlapping second alarm after another clearAll() also clears staleness on start and on partial end.
+    pipeline.clearAll()
+    pipeline.ingest({
+      type: 'add',
+      item: {
+        id: 'smoke-b',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    expect(batches).toHaveLength(4)
+    expect(batches[3]).toEqual([
+      { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true },
+    ])
+
+    pipeline.clearAll()
+    pipeline.ingest({
+      type: 'update',
+      item: {
+        id: 'smoke-a',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 10,
+      },
+    })
+    expect(batches).toHaveLength(5)
+    expect(batches[4]).toEqual([
+      { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true },
+    ])
   })
 
   it('drops the failsafe clear silently if the device was untracked before expiry', () => {

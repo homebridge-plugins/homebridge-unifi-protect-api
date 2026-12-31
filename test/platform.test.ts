@@ -564,8 +564,19 @@ describe('uniFiProtectPlatform', () => {
     expect(ctx.api.registerPlatformAccessories).toHaveBeenCalledTimes(1)
   })
 
-  it('clears tracker-owned sensors on cached camera accessories at startup', () => {
-    const { platform } = makePlatform()
+  it('clears motion sensors on cached camera accessories at startup while preserving alarmed smoke/CO with StatusFault', async () => {
+    const alarmCam = {
+      ...camera('Doorbell'),
+      id: 'cam1',
+      name: 'Driveway',
+      smartDetectSettings: {
+        objectTypes: ['person'],
+        audioTypes: ['alrmSmoke'],
+      },
+    }
+    const ctx = makePlatform({
+      devices: [alarmCam],
+    })
     const cam = new FakePlatformAccessory('Driveway', 'uuid-cam1')
     cam.context.device = { id: 'cam1', modelKey: 'camera' }
     const motion = cam.addService(S.MotionSensor, 'Motion', 'motion').setCharacteristic(C.MotionDetected, true)
@@ -575,14 +586,30 @@ describe('uniFiProtectPlatform', () => {
     light.context.device = { id: 'light1', modelKey: 'light' }
     const pir = light.addService(S.MotionSensor, 'Motion', 'light-motion').setCharacteristic(C.MotionDetected, true)
 
-    platform.configureAccessory(cam as never)
-    platform.configureAccessory(light as never)
+    ctx.platform.configureAccessory(cam as never)
+    ctx.platform.configureAccessory(light as never)
 
     expect(motion.valueOf_(C.MotionDetected)).toBe(false)
     expect(person.valueOf_(C.MotionDetected)).toBe(false)
-    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
+    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smoke.valueOf_(C.StatusFault)).toBe(C.StatusFault.GENERAL_FAULT)
     expect(pir.valueOf_(C.MotionDetected)).toBe(true)
-    expect(platform.accessories.size).toBe(2)
+    expect(ctx.platform.accessories.size).toBe(2)
+
+    // After discovery, a Console end frame for the pre-restart alarm clears both alarm and StatusFault.
+    await ctx.platform.discover()
+    ctx.bus.emit('protectEvent', {
+      type: 'update',
+      item: {
+        id: 'pre-restart-smoke-1',
+        device: 'cam1',
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 12345,
+      },
+    })
+    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
+    expect(smoke.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
   })
 
   it('keeps a cached camera whose sensors cannot be cleared, with a warning', () => {
@@ -1030,7 +1057,7 @@ describe('uniFiProtectPlatform', () => {
     }
   })
 
-  it('keeps active smoke and CO alarms across devices-channel resyncs and clears them only on events-channel resyncs', async () => {
+  it('preserves active smoke and CO alarms across reconnects, marks StatusFault on events-channel resync, and clears when Console ends the event', async () => {
     const alarmCam = {
       ...camera('Doorbell'),
       smartDetectSettings: {
@@ -1044,6 +1071,39 @@ describe('uniFiProtectPlatform', () => {
     ctx.bus.emit('protectEvent', {
       type: 'add',
       item: {
+        id: 'motion-live-1',
+        device: DOORBELL,
+        type: 'motion',
+      },
+    })
+    ctx.bus.emit('protectEvent', {
+      type: 'add',
+      item: {
+        id: 'smoke-live-1',
+        device: DOORBELL,
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+      },
+    })
+    expect(ctx.detected(DOORBELL, 'motion')).toBe(true)
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
+
+    // Reconnecting the `devices` channel leaves active motion and smoke alarms untouched and unfaulted.
+    ctx.bus.emit('resyncRequired', 'devices')
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
+
+    // Reconnecting the `events` channel clears motion, keeps smoke active, and sets StatusFault.
+    ctx.bus.emit('resyncRequired', 'events')
+    expect(ctx.detected(DOORBELL, 'motion')).toBe(false)
+    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.GENERAL_FAULT)
+
+    // An ongoing update for the still-sounding alarm clears StatusFault while keeping SmokeDetected active.
+    ctx.bus.emit('protectEvent', {
+      type: 'update',
+      item: {
         id: 'smoke-live-1',
         device: DOORBELL,
         type: 'smartAudioDetect',
@@ -1051,14 +1111,24 @@ describe('uniFiProtectPlatform', () => {
       },
     })
     expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
 
-    // Reconnecting the `devices` channel must not clear an active alarm on `events`.
-    ctx.bus.emit('resyncRequired', 'devices')
-    expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
-
-    // Reconnecting the `events` channel clears active events since missed ends are not replayed.
+    // Another events-channel reconnect faults it again, and the Console end frame clears both alarm and StatusFault.
     ctx.bus.emit('resyncRequired', 'events')
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.GENERAL_FAULT)
+
+    ctx.bus.emit('protectEvent', {
+      type: 'update',
+      item: {
+        id: 'smoke-live-1',
+        device: DOORBELL,
+        type: 'smartAudioDetect',
+        smartDetectTypes: ['alrmSmoke'],
+        end: 99999,
+      },
+    })
     expect(smokeService.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
+    expect(smokeService.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
   })
 
   it('handles deviceUpdate add, remove, bulk-id coalescing, and ignores updates after shutdown', async () => {

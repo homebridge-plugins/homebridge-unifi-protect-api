@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { inspect } from 'node:util'
 import hapReal from '@homebridge/hap-nodejs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyChange, CameraAccessory, clearTrackedSensors, desiredSubtypes } from '../src/accessories/camera.js'
+import { applyChange, CameraAccessory, clearTrackedSensors, desiredSubtypes, markAlarmSensorsFaulted } from '../src/accessories/camera.js'
 import { isSensorSubtype, SENSOR_DESCRIPTORS, SENSOR_SUBTYPES } from '../src/accessories/sensors.js'
 import { WRITE_GRACE_MS } from '../src/accessories/write-grace.js'
 import { C, FakeAccessory, FakeHapStatusError, hap, hapSet, S } from './fake-hap.js'
@@ -495,7 +495,10 @@ describe('applyChange', () => {
         applyChange(realApi, realAccessory as never, { deviceId: 'cam1', subtype, active: true })
         applyChange(realApi, realAccessory as never, { deviceId: 'cam1', subtype, active: false })
       }
+      applyChange(realApi, realAccessory as never, { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: true })
+      applyChange(realApi, realAccessory as never, { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: true })
       clearTrackedSensors(realApi, realAccessory as never)
+      markAlarmSensorsFaulted(realApi, realAccessory as never)
       expect(warnSpy).not.toHaveBeenCalled()
     }
     finally {
@@ -505,7 +508,7 @@ describe('applyChange', () => {
 })
 
 describe('clearTrackedSensors', () => {
-  it('clears every tracker-owned sensor and leaves everything else alone', () => {
+  it('clears motion and object sensors, preserves alarmed smoke/CO state with StatusFault, and leaves normal alarms clean', () => {
     const accessory = new FakeAccessory()
     const motion = accessory.addService(S.MotionSensor, 'Motion', 'motion').setCharacteristic(C.MotionDetected, true)
     const person = accessory.addService(S.MotionSensor, 'Person', 'detect-person').setCharacteristic(C.MotionDetected, true)
@@ -518,10 +521,26 @@ describe('clearTrackedSensors', () => {
 
     expect(motion.valueOf_(C.MotionDetected)).toBe(false)
     expect(person.valueOf_(C.MotionDetected)).toBe(false)
-    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
-    expect(co.valueOf_(C.CarbonMonoxideDetected)).toBe(C.CarbonMonoxideDetected.CO_LEVELS_NORMAL)
+    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_DETECTED)
+    expect(smoke.valueOf_(C.StatusFault)).toBe(C.StatusFault.GENERAL_FAULT)
+    expect(co.valueOf_(C.CarbonMonoxideDetected)).toBe(C.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL)
+    expect(co.valueOf_(C.StatusFault)).toBe(C.StatusFault.GENERAL_FAULT)
     expect(led.valueOf_(C.On)).toBe(true)
     expect(ring.valueOf_(C.ProgrammableSwitchEvent)).toBeUndefined()
+
+    // Receiving a fresh Console update clears both the alarm and StatusFault.
+    applyChange(api, accessory as never, { deviceId: 'cam1', subtype: 'audio-alrmSmoke', active: false })
+    applyChange(api, accessory as never, { deviceId: 'cam1', subtype: 'audio-alrmCmonx', active: false })
+    expect(smoke.valueOf_(C.SmokeDetected)).toBe(C.SmokeDetected.SMOKE_NOT_DETECTED)
+    expect(smoke.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
+    expect(co.valueOf_(C.CarbonMonoxideDetected)).toBe(C.CarbonMonoxideDetected.CO_LEVELS_NORMAL)
+    expect(co.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
+
+    // Non-alarmed smoke/CO sensors are not faulted on restart or reconnect.
+    clearTrackedSensors(api, accessory as never)
+    markAlarmSensorsFaulted(api, accessory as never)
+    expect(smoke.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
+    expect(co.valueOf_(C.StatusFault)).toBe(C.StatusFault.NO_FAULT)
   })
 })
 
