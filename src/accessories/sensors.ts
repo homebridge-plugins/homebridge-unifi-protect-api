@@ -207,16 +207,39 @@ export function applySensorCharacteristic(
         C.SmokeDetected,
         active ? C.SmokeDetected.SMOKE_DETECTED : C.SmokeDetected.SMOKE_NOT_DETECTED,
       )
+      service.updateCharacteristic(C.StatusFault, C.StatusFault.NO_FAULT)
       return
     case 'co':
       service.updateCharacteristic(
         C.CarbonMonoxideDetected,
         active ? C.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL : C.CarbonMonoxideDetected.CO_LEVELS_NORMAL,
       )
+      service.updateCharacteristic(C.StatusFault, C.StatusFault.NO_FAULT)
       return
     case 'doorbell':
       // Stateless: a doorbell press fires once and has nothing to clear.
       if (active)
         service.updateCharacteristic(C.ProgrammableSwitchEvent, C.ProgrammableSwitchEvent.SINGLE_PRESS)
   }
+}
+
+/**
+ * Marks a life-safety alarm service (smoke or CO) with
+ * `StatusFault = GENERAL_FAULT` when it currently holds an active alarm state
+ * in HomeKit, signalling that the preserved alarm may be stale after a restart
+ * or lost `events` WebSocket connection.
+ */
+export function markSafetyAlarmFaultedIfActive(
+  api: API,
+  service: Service,
+  subtype: SensorSubtype,
+): void {
+  const { Characteristic: C } = api.hap
+  const active = SENSOR_DESCRIPTORS[subtype].kind === 'smoke'
+    ? service.getCharacteristic(C.SmokeDetected).value === C.SmokeDetected.SMOKE_DETECTED
+    : SENSOR_DESCRIPTORS[subtype].kind === 'co'
+      ? service.getCharacteristic(C.CarbonMonoxideDetected).value === C.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL
+      : false
+  if (active)
+    service.updateCharacteristic(C.StatusFault, C.StatusFault.GENERAL_FAULT)
 }

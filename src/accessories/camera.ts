@@ -14,6 +14,7 @@ import {
   applySensorCharacteristic,
   AUDIO_TYPE_TO_SUBTYPE,
   isSensorSubtype,
+  markSafetyAlarmFaultedIfActive,
   OBJECT_TYPE_TO_SUBTYPE,
   SENSOR_DESCRIPTORS,
   SENSOR_SUBTYPES,
@@ -259,22 +260,36 @@ export class CameraAccessory implements BridgedAccessory {
 }
 
 /**
- * Writes the clear value to every stateful sensor on a cached accessory.
- *
- * HAP restores cached characteristic values on startup, but the event pipeline
- * starts empty and `stop()` writes nothing, so a sensor that was detected at
- * shutdown would come back detected and stay that way until another event of
- * its type starts and ends. Call it once, from `configureAccessory`, before the
- * event bus can hold anything.
+ * Marks any currently alarmed life-safety sensor (smoke or CO) on a Bridged
+ * Accessory with `StatusFault = GENERAL_FAULT` so users can see that the
+ * preserved alarm state may be stale after a restart or lost `events`
+ * WebSocket connection (an end frame could have been missed while offline).
+ */
+export function markAlarmSensorsFaulted(api: API, accessory: PlatformAccessory): void {
+  for (const service of accessory.services) {
+    const subtype = service.subtype
+    if (!subtype || !isSensorSubtype(subtype))
+      continue
+    markSafetyAlarmFaultedIfActive(api, service, subtype)
+  }
+}
+
+/**
+ * Resets cached motion and object sensors on a Bridged Accessory at startup,
+ * while preserving cached smoke and CO alarm states and setting `StatusFault`
+ * on any alarmed life-safety sensor so users know the state may be stale until
+ * the Console reports an update.
  */
 export function clearTrackedSensors(api: API, accessory: PlatformAccessory): void {
   for (const service of accessory.services) {
     const subtype = service.subtype
-    // Non-sensor subtypes (such as `led`) and stateless sensors (`ring`) are skipped.
-    if (!subtype || !isSensorSubtype(subtype) || SENSOR_DESCRIPTORS[subtype].stateless)
+    // Only failsafe (motion/object) sensors clear at startup; smoke and CO alarms
+    // stay preserved until the Console explicitly reports they ended.
+    if (!subtype || !isSensorSubtype(subtype) || !SENSOR_DESCRIPTORS[subtype].failsafe)
       continue
     applyChange(api, accessory, { deviceId: '', subtype, active: false })
   }
+  markAlarmSensorsFaulted(api, accessory)
 }
 
 export function applyChange(api: API, accessory: PlatformAccessory, change: SensorChange): void {

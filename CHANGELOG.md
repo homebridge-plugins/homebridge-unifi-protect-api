@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-31
+
+### Fixed
+
+- Preserve smoke (`audio-alrmSmoke`) and CO (`audio-alrmCmonx`) alarm states across `events` WebSocket reconnects (`EventPipeline.clearAll()`) and Homebridge restarts (`clearTrackedSensors()`), keeping active alarms until the Console explicitly sends the event end frame (including post-restart end frames) while continuing to clear motion and object sensors as before (#108).
+- Set `Characteristic.StatusFault` (`GENERAL_FAULT`) on alarmed smoke and CO sensors after a restart or `events`-channel reconnect so Apple Home signals that a preserved alarm state may be stale, and reset `StatusFault` (`NO_FAULT`) when the Console reports a fresh smoke or CO update (#108).
+
 ## [2.0.2] - 2026-12-31
 
 ### Changed

@@ -55,6 +55,10 @@ export interface EventPipelineOptions {
   failsafeMs?: number
 }
 
+function isFailsafeEvent(subtypes: readonly SensorSubtype[]): boolean {
+  return subtypes.every(subtype => SENSOR_DESCRIPTORS[subtype].failsafe)
+}
+
 function collectSubtypes<T extends SensorSubtype>(
   item: Record<string, unknown>,
   lookup: ReadonlyMap<string, T>,
@@ -146,6 +150,18 @@ function routeFrame(frame: unknown): RoutedEvent | null {
 export class EventPipeline {
   private readonly active = new Map<string, ActiveEvent>()
   private readonly holders = new Map<string, number>()
+  /**
+   * Non-failsafe (smoke/CO) event IDs already ended in this process, so Protect's
+   * 2x–3x end-frame redeliveries remain no-ops even while allowing an unseen
+   * post-restart end frame to clear a cached alarm once.
+   */
+  private readonly endedSafetyIds = new Set<string>()
+  /**
+   * Active safety-alarm sensor keys (`${deviceId}:${subtype}`) preserved across
+   * an `events`-channel reconnect (`clearAll()`), so the next fresh Console
+   * frame for that sensor re-emits `active: true` to clear `StatusFault`.
+   */
+  private readonly staleSafetyKeys = new Set<string>()
   private readonly isTrackedDevice: (deviceId: string) => boolean
   private readonly onChanges: (changes: readonly SensorChange[]) => void
   private readonly onError?: (error: unknown) => void
@@ -188,16 +204,23 @@ export class EventPipeline {
   }
 
   /**
-   * Clears every active event and dispatches their off transitions. Called on
-   * `resyncRequired`: frames missed while a socket was down are never replayed
-   * and there is no REST endpoint for events, so open events must be assumed ended.
+   * Clears active failsafe (motion/object) events and dispatches their off
+   * transitions. Called on `events`-channel `resyncRequired`: missed motion end
+   * frames are never replayed, whereas life-safety smoke and CO alarms stay
+   * active until the Console explicitly sends their end frame.
    */
   clearAll(): void {
     const changes: SensorChange[] = []
-    for (const eventId of [
-      ...this.active.keys(),
-    ])
+    for (const [eventId, entry] of [
+      ...this.active.entries(),
+    ]) {
+      if (!isFailsafeEvent(entry.subtypes)) {
+        for (const subtype of entry.subtypes)
+          this.staleSafetyKeys.add(`${entry.deviceId}:${subtype}`)
+        continue
+      }
       changes.push(...this.end(eventId))
+    }
     this.dispatch(changes)
   }
 
@@ -210,6 +233,24 @@ export class EventPipeline {
     }
     this.active.clear()
     this.holders.clear()
+    this.endedSafetyIds.clear()
+    this.staleSafetyKeys.clear()
+  }
+
+  private unheldSubtypes(deviceId: string, subtypes: readonly SensorSubtype[]): SensorSubtype[] {
+    return subtypes.filter(
+      subtype => (this.holders.get(`${deviceId}:${subtype}`) ?? 0) === 0,
+    )
+  }
+
+  private refreshStaleSafety(deviceId: string, subtypes: readonly SensorSubtype[]): SensorChange[] {
+    const refreshed: SensorChange[] = []
+    for (const subtype of subtypes) {
+      const key = `${deviceId}:${subtype}`
+      if (this.staleSafetyKeys.delete(key))
+        refreshed.push({ deviceId, subtype, active: true })
+    }
+    return refreshed
   }
 
   private applyRouted(routed: RoutedEvent): SensorChange[] {
@@ -227,26 +268,39 @@ export class EventPipeline {
       // without allocating a failsafe timer.
       if (this.active.has(routed.eventId))
         return []
-      const unheld = routed.subtypes.filter(
-        subtype => (this.holders.get(`${routed.deviceId}:${subtype}`) ?? 0) === 0,
-      )
+      if (!isFailsafeEvent(routed.subtypes))
+        this.endedSafetyIds.add(routed.eventId)
+      const unheld = this.unheldSubtypes(routed.deviceId, routed.subtypes)
       return [
         ...unheld.map(subtype => ({ deviceId: routed.deviceId, subtype, active: true })),
         ...unheld.map(subtype => ({ deviceId: routed.deviceId, subtype, active: false })),
       ]
     }
 
-    return routed.phase === 'start'
-      ? this.start(routed)
-      : this.end(routed.eventId)
+    if (routed.phase === 'start')
+      return this.start(routed)
+
+    if (isFailsafeEvent(routed.subtypes) || this.active.has(routed.eventId))
+      return this.end(routed.eventId)
+
+    // After a Homebridge restart, an in-progress smoke or CO alarm persisted in
+    // HomeKit's cache is absent from `this.active`. Allow its first Console end
+    // frame to clear any unheld safety subtype once, while deduplicating redeliveries.
+    if (!this.endedSafetyIds.has(routed.eventId)) {
+      this.endedSafetyIds.add(routed.eventId)
+      return this.unheldSubtypes(routed.deviceId, routed.subtypes)
+        .map(subtype => ({ deviceId: routed.deviceId, subtype, active: false }))
+    }
+
+    return []
   }
 
   private start(routed: RoutedEvent): SensorChange[] {
     if (this.active.has(routed.eventId))
-      return []
+      return this.refreshStaleSafety(routed.deviceId, routed.subtypes)
 
     let timer: ReturnType<typeof setTimeout> | undefined
-    if (routed.subtypes.every(subtype => SENSOR_DESCRIPTORS[subtype].failsafe)) {
+    if (isFailsafeEvent(routed.subtypes)) {
       timer = setTimeout(() => {
         const changes = this.end(routed.eventId)
         if (this.checkTracked(routed.deviceId))
@@ -266,7 +320,8 @@ export class EventPipeline {
       const key = `${routed.deviceId}:${subtype}`
       const next = (this.holders.get(key) ?? 0) + 1
       this.holders.set(key, next)
-      if (next === 1)
+      const wasStale = this.staleSafetyKeys.delete(key)
+      if (next === 1 || wasStale)
         changes.push({ deviceId: routed.deviceId, subtype, active: true })
     }
     return changes
@@ -279,17 +334,22 @@ export class EventPipeline {
     if (entry.timer)
       clearTimeout(entry.timer)
     this.active.delete(eventId)
+    if (!isFailsafeEvent(entry.subtypes))
+      this.endedSafetyIds.add(eventId)
 
     const changes: SensorChange[] = []
     for (const subtype of entry.subtypes) {
       const key = `${entry.deviceId}:${subtype}`
       const next = this.holders.get(key)! - 1
+      const wasStale = this.staleSafetyKeys.delete(key)
       if (next <= 0) {
         this.holders.delete(key)
         changes.push({ deviceId: entry.deviceId, subtype, active: false })
       }
       else {
         this.holders.set(key, next)
+        if (wasStale)
+          changes.push({ deviceId: entry.deviceId, subtype, active: true })
       }
     }
     return changes
